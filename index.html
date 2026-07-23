@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smash Bros 2D - V1 Prototype</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #111;
+      color: white;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    h1 { margin: 10px 0 5px 0; color: #ffd700; font-size: 24px; text-transform: uppercase; }
+    canvas {
+      border: 4px solid #333;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+      background: #1a1a2e;
+      border-radius: 8px;
+    }
+    .controls-hint {
+      display: flex;
+      gap: 30px;
+      margin-top: 15px;
+      background: #222;
+      padding: 10px 20px;
+      border-radius: 10px;
+      border: 1px solid #444;
+      font-size: 14px;
+    }
+    .p1-color { color: #ff4757; font-weight: bold; }
+    .p2-color { color: #1e90ff; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <h1>💥 Smash Arena 2D 💥</h1>
+  <canvas id="gameCanvas" width="900" height="550"></canvas>
+
+  <div class="controls-hint">
+    <div><span class="p1-color">Joueur 1 (Rouge) :</span> Déplacement <kbd>Q</kbd>/<kbd>D</kbd> | Saut <kbd>Z</kbd> | Attaque <kbd>F</kbd></div>
+    <div><span class="p2-color">Joueur 2 (Bleu) :</span> Déplacement <kbd>←</kbd>/<kbd>→</kbd> | Saut <kbd>↑</kbd> | Attaque <kbd>L</kbd></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Clés pressées
+    const keys = {};
+
+    window.addEventListener('keydown', e => {
+      if (!keys[e.code]) {
+        // Gérer le saut unique à l'appui
+        if (e.code === 'KeyZ') p1.jump();
+        if (e.code === 'ArrowUp') p2.jump();
+        // Gérer l'attaque unique
+        if (e.code === 'KeyF') p1.attack();
+        if (e.code === 'KeyL') p2.attack();
+      }
+      keys[e.code] = true;
+    });
+
+    window.addEventListener('keyup', e => {
+      keys[e.code] = false;
+    });
+
+    // Plateforme principale
+    const stage = {
+      x: 180,
+      y: 380,
+      w: 540,
+      h: 25
+    };
+
+    // Classe Joueur
+    class Player {
+      constructor(id, x, color, facing) {
+        this.id = id;
+        this.spawnX = x;
+        this.spawnY = 200;
+        this.x = this.spawnX;
+        this.y = this.spawnY;
+        this.w = 36;
+        this.h = 50;
+        this.vx = 0;
+        this.vy = 0;
+        this.color = color;
+        this.facing = facing; // 'left' ou 'right'
+        
+        this.percent = 0;
+        this.lives = 3;
+        
+        this.isGrounded = false;
+        this.jumpsLeft = 2;
+        
+        this.isAttacking = false;
+        this.attackTimer = 0;
+        this.attackCooldown = 0;
+        this.attackBox = { x: 0, y: 0, w: 45, h: 40 };
+      }
+
+      reset() {
+        this.x = this.spawnX;
+        this.y = this.spawnY;
+        this.vx = 0;
+        this.vy = 0;
+        this.percent = 0;
+        this.jumpsLeft = 2;
+      }
+
+      jump() {
+        if (this.jumpsLeft > 0) {
+          this.vy = -12;
+          this.jumpsLeft--;
+          this.isGrounded = false;
+        }
+      }
+
+      attack() {
+        if (this.attackCooldown <= 0) {
+          this.isAttacking = true;
+          this.attackTimer = 10; // Durée du coup (frames)
+          this.attackCooldown = 25; // Délai avant la prochaine attaque
+        }
+      }
+
+      update(opponent) {
+        // Gravité
+        this.vy += 0.55;
+
+        // Déplacements verticaux et horizontaux
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Friction au sol
+        if (this.isGrounded) {
+          this.vx *= 0.8;
+        } else {
+          this.vx *= 0.92; // Friction en l'air
+        }
+
+        // Collision avec le Stage (Plateforme)
+        const prevY = this.y - this.vy;
+        if (
+          this.x + this.w > stage.x &&
+          this.x < stage.x + stage.w &&
+          prevY + this.h <= stage.y &&
+          this.y + this.h >= stage.y &&
+          this.vy >= 0
+        ) {
+          this.y = stage.y - this.h;
+          this.vy = 0;
+          this.isGrounded = true;
+          this.jumpsLeft = 2;
+        } else {
+          this.isGrounded = false;
+        }
+
+        // Gestion de l'Attaque
+        if (this.attackCooldown > 0) this.attackCooldown--;
+        if (this.isAttacking) {
+          this.attackTimer--;
+          
+          // Positionner la Hitbox selon la direction
+          this.attackBox.y = this.y + 5;
+          if (this.facing === 'right') {
+            this.attackBox.x = this.x + this.w;
+          } else {
+            this.attackBox.x = this.x - this.attackBox.w;
+          }
+
+          // Test de collision avec l'adversaire
+          if (
+            this.attackBox.x < opponent.x + opponent.w &&
+            this.attackBox.x + this.attackBox.w > opponent.x &&
+            this.attackBox.y < opponent.y + opponent.h &&
+            this.attackBox.y + this.attackBox.h > opponent.y
+          ) {
+            // Touché !
+            opponent.takeHit(this.facing);
+            this.isAttacking = false; // Un seul impact par coup
+          }
+
+          if (this.attackTimer <= 0) {
+            this.isAttacking = false;
+          }
+        }
+
+        // Vérification des Blast Zones (Sortie de l'écran)
+        if (this.y > canvas.height + 100 || this.x < -100 || this.x > canvas.width + 100 || this.y < -150) {
+          this.lives--;
+          this.reset();
+        }
+      }
+
+      takeHit(direction) {
+        this.percent += 12; // Dégâts de base
+        
+        // Calcul du Knockback (Éjection basée sur le %)
+        const knockbackBase = 6;
+        const knockbackScaling = this.percent * 0.12;
+        const totalKnockback = knockbackBase + knockbackScaling;
+
+        const dirMult = (direction === 'right') ? 1 : -1;
+        this.vx = totalKnockback * dirMult;
+        this.vy = -totalKnockback * 0.65; // Envoie aussi vers le haut
+      }
+
+      draw() {
+        // Corps du joueur
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+
+        // Les yeux pour indiquer le sens
+        ctx.fillStyle = 'white';
+        const eyeX = (this.facing === 'right') ? this.x + 22 : this.x + 6;
+        ctx.fillRect(eyeX, this.y + 10, 8, 8);
+
+        // Affichage du coup
+        if (this.isAttacking) {
+          ctx.fillStyle = 'rgba(255, 255, 0, 0.6)';
+          ctx.fillRect(this.attackBox.x, this.attackBox.y, this.attackBox.w, this.attackBox.h);
+        }
+      }
+    }
+
+    // Instanciation des joueurs
+    const p1 = new Player(1, 300, '#ff4757', 'right');
+    const p2 = new Player(2, 540, '#1e90ff', 'left');
+
+    // Boucle Principale
+    function gameLoop() {
+      // 1. INPUTS
+      // P1 Controls
+      if (keys['KeyQ']) { p1.vx = -5; p1.facing = 'left'; }
+      if (keys['KeyD']) { p1.vx = 5; p1.facing = 'right'; }
+
+      // P2 Controls
+      if (keys['ArrowLeft']) { p2.vx = -5; p2.facing = 'left'; }
+      if (keys['ArrowRight']) { p2.vx = 5; p2.facing = 'right'; }
+
+      // 2. LOGIQUE / UPDATE
+      p1.update(p2);
+      p2.update(p1);
+
+      // 3. DESSIN / RENDU
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Dessin du décor / Stage
+      ctx.fillStyle = '#2ed573';
+      ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
+      ctx.fillStyle = '#1e8449';
+      ctx.fillRect(stage.x, stage.y + 10, stage.w, stage.h - 10);
+
+      // Dessin des joueurs
+      p1.draw();
+      p2.draw();
+
+      // Dessin de l'interface (HUD Smash Style)
+      drawHUD();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function drawHUD() {
+      // P1 HUD
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 16px Arial';
+      ctx.fillStyle = p1.color;
+      ctx.fillText('JOUEUR 1', 200, 470);
+      ctx.font = 'bold 32px Arial';
+      ctx.fillStyle = p1.percent > 80 ? '#ff3838' : '#ffffff';
+      ctx.fillText(`${p1.percent}%`, 200, 505);
+      
+      // Vies P1
+      for (let i = 0; i < p1.lives; i++) {
+        ctx.fillStyle = p1.color;
+        ctx.beginPath();
+        ctx.arc(175 + (i * 25), 525, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // P2 HUD
+      ctx.font = 'bold 16px Arial';
+      ctx.fillStyle = p2.color;
+      ctx.fillText('JOUEUR 2', 700, 470);
+      ctx.font = 'bold 32px Arial';
+      ctx.fillStyle = p2.percent > 80 ? '#ff3838' : '#ffffff';
+      ctx.fillText(`${p2.percent}%`, 700, 505);
+
+      // Vies P2
+      for (let i = 0; i < p2.lives; i++) {
+        ctx.fillStyle = p2.color;
+        ctx.beginPath();
+        ctx.arc(675 + (i * 25), 525, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Lancer le jeu
+    requestAnimationFrame(gameLoop);
+  </script>
+</body>
+</html>
